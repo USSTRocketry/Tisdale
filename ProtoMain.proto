@@ -4,37 +4,67 @@ package Proto;
 
 import "RocketGroundCommunication.proto";
 
+// Every frame on any radio is exactly one MainMessage, and so is every log entry (inside
+// LogMessage). Field numbers stay at 15 or below, so every field's tag is one byte on air.
 message MainMessage
 {
+    // Sender's uptime in ms when the message was sent; in a log entry, when it was logged.
     uint32 timestamp = 1;
+
+    // What the message carries. A frame with none set is valid: an ack on its own, a keepalive,
+    // or a probe while searching for the peer.
     oneof message_type
     {
-        InFlightData in_flight_data                 = 2;
-        SwitchRadioFrequency switch_radio_frequency = 3;
-        DebugMessage debug_msg                      = 4;
-        InfoExchange info_exchange                  = 5;
-        Ack ack                                     = 6;
-        Control control                             = 7;
-        CommandMessage command_msg                  = 8;
+        InFlightData flight_data     = 2; // telemetry
+        Status status                = 3; // what the sender is (its flight state)
+        Command command              = 4; // ask the peer to do something
+        DebugMessage debug           = 5;
+        SwitchChannel switch_channel = 6; // a channel change asked by the channel master
+        Capabilities capabilities    = 7; // first-contact exchange, not used yet
     }
+
+    // A payload too long for one message (long debug text) is split over consecutive messages of
+    // the same message_type and timestamp. This is how many more parts follow: it counts down to
+    // 0 on the last part, and is 0 on a message that was never split. A count that skips a value
+    // means a part is missing.
+    uint32 chunks_left = 8;
+
+    // ---- Link fields: the reliability protocol, the same on every transport (zero in a log entry)
+
+    // Sender's boot: non-zero, a new random value every time it starts. A change means it rebooted
+    // and remembers nothing, so the receiver starts both directions again.
+    uint32 epoch = 9;
+    // The peer's epoch the sender is synchronised with (0 = none yet). seq, ack, sack and oldest
+    // only count when this equals the receiver's own epoch.
+    uint32 peer_epoch = 10;
+    // Present on reliable messages only. 16 bit, wraps.
+    optional uint32 seq = 11;
+    // Cumulative ack: the next seq the sender expects from its peer.
+    optional uint32 ack = 12;
+    // Selective ack: bit N set means seq (ack + 1 + N) has arrived and is held behind a gap.
+    uint32 sack = 13;
+    // Sent while the peer may still be waiting for reliable messages the sender gave up on: every
+    // seq before this one is finished with (delivered or given up), so stop waiting for them.
+    optional uint32 oldest = 14;
 }
 
-// Mirrors ra::turtleford::Category (keep value numbers in sync)
+// Mirrors ra::type::Category (keep value numbers in sync)
 enum Category
 {
-    CATEGORY_UNKNOWN = 0;
-    COMMUNICATIONS   = 1;
-    APPLICATION      = 2;
-    PLATFORM         = 3;
-    FLIGHT_CONTROL   = 4;
-    SENSORS          = 5;
-    STORAGE          = 6;
-    TASKING          = 7;
+    CATEGORY_UNKNOWN        = 0;
+    CATEGORY_COMMUNICATIONS = 1;
+    CATEGORY_APPLICATION    = 2;
+    CATEGORY_PLATFORM       = 3;
+    CATEGORY_FLIGHT_CONTROL = 4;
+    CATEGORY_SENSORS        = 5;
+    CATEGORY_STORAGE        = 6;
+    CATEGORY_TASKING        = 7;
 }
 
+// One entry of the on-board log: written length-prefixed, one after the other (ra::Logger).
 message LogMessage
 {
-    uint32 severity          = 2;
-    Category category        = 3;
-    MainMessage main_message = 4;
+    uint32 severity          = 1; // ra::Logger::Severity: 0 verbose, 1 info, 2 warn, 3 error
+    Category category        = 2;
+    MainMessage main_message = 3; // its timestamp is when the entry was logged
 }

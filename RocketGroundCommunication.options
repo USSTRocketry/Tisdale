@@ -1,1 +1,3 @@
 Proto.InFlightData proto3_singular_msgs : true
+// Bounded so the string decodes in place, no callbacks and no heap
+Proto.DebugMessage.msg max_size : 128
